@@ -1,15 +1,15 @@
 import { states, lgas } from './data.ts';
 import { createNipostClient, NipostRequestError } from './nipost.ts';
 import { parsePostcode } from './postcode.ts';
-import type { AddressCheck, AddressIssue } from './address.ts';
+import type { AddressCheck, AddressIssue, AddressSelection, LGAResult } from './address.ts';
 import type { LGA, State, StateSort, StateWithLGAs, Zone } from './types.ts';
 import { ZONES } from './types.ts';
 import packageJson from '../package.json' with { type: 'json' };
 
-export type { AddressCheck, AddressIssue, AddressField, AddressIssueCode } from './address.ts';
+export type { AddressCheck, AddressIssue, AddressField, AddressIssueCode, AddressSelection, LGAResult } from './address.ts';
 export type { LGA, State, StateSort, StateWithLGAs, Zone };
 export type { LegacyPostcode, NipostPostcode, PostcodeDelivery, PostcodeInfo } from './postcode.ts';
-export type { NipostClientOptions, NipostLookup } from './nipost.ts';
+export type { NipostCatalogLga, NipostClientOptions, NipostDistrict, NipostLookup } from './nipost.ts';
 export { ZONES, createNipostClient, NipostRequestError, parsePostcode };
 
 /**
@@ -198,32 +198,25 @@ export function searchLGAs(query: string, options?: { state?: string }): LGA[] {
     .map((item) => copyLGA(item.lga));
 }
 
-/**
- * Checks a form submission.
- * State and LGA resolve to the stored records, including aliases such as "Lagos State" and "Egbado North".
- * An LGA from another state is reported as wrong-state. "Egbado" alone is ambiguous.
- * A postcode is accepted when it matches either the 6-digit shape or NIPOST's 5-segment code.
- * A valid postcode is not treated as proof that it belongs to that LGA.
- */
-export function checkAddress(input: { state: string; lga: string; postcode: string }): AddressCheck {
+function matchLga(stateQuery: string, lgaQuery: string): { state?: State; lga?: LGA; issues: AddressIssue[] } {
   const issues: AddressIssue[] = [];
   let state: State | undefined;
   let lga: LGA | undefined;
 
-  if (input.state.trim() === '') {
+  if (stateQuery.trim() === '') {
     issues.push({ field: 'state', code: 'missing' });
   } else {
-    const found = findState(input.state);
+    const found = findState(stateQuery);
     if (!found) issues.push({ field: 'state', code: 'unknown' });
     else state = copyState(found);
   }
 
-  if (input.lga.trim() === '') {
+  if (lgaQuery.trim() === '') {
     issues.push({ field: 'lga', code: 'missing' });
   } else if (!state) {
     issues.push({ field: 'lga', code: 'unknown' });
   } else {
-    const query = normalizePlace(input.lga);
+    const query = normalizePlace(lgaQuery);
     const inState = lgas.filter((item) => item.state === state?.name && exactLgaMatch(item.name, query));
     if (inState.length === 1) {
       lga = copyLGA(inState[0]);
@@ -236,14 +229,74 @@ export function checkAddress(input: { state: string; lga: string; postcode: stri
     }
   }
 
+  return {
+    ...(state ? { state } : {}),
+    ...(lga ? { lga } : {}),
+    issues,
+  };
+}
+
+/**
+ * Resolves one LGA inside a state.
+ * "Lagos State" and "ikeja" return Ikeja. "Egbado North" returns Yewa North.
+ * "Egbado" is ambiguous. An LGA from another state is wrong-state.
+ */
+export function getLGA(state: string, name: string): LGAResult {
+  const match = matchLga(state, name);
+  if (match.issues.length === 0 && match.state && match.lga) {
+    return { ok: true, state: match.state, lga: match.lga };
+  }
+  const issue = match.issues[0];
+  return {
+    ok: false,
+    ...(match.state ? { state: match.state } : {}),
+    ...(issue ? { code: issue.code } : {}),
+  };
+}
+
+/**
+ * Returns the state code and LGA name to store after a select changes.
+ * The LGA is kept only when that stored name belongs to the resulting state.
+ * Changing Lagos to Ogun clears Ikeja. "Egbado North" is stored as Yewa North.
+ */
+export function nextAddress(
+  current: { state: string; lga: string },
+  change: { state?: string; lga?: string } = {},
+): AddressSelection {
+  const stateQuery = change.state !== undefined ? change.state : current.state;
+  const state = findState(stateQuery);
+  const lgaQuery = change.lga !== undefined ? change.lga : current.lga;
+  if (!state || lgaQuery.trim() === '') {
+    return { state: state ? state.code : stateQuery.trim(), lga: '' };
+  }
+
+  const query = normalizePlace(lgaQuery);
+  const inState = lgas.filter((item) => item.state === state.name && exactLgaMatch(item.name, query));
+  return {
+    state: state.code,
+    lga: inState.length === 1 ? inState[0].name : '',
+  };
+}
+
+/**
+ * Checks a form submission.
+ * State and LGA resolve to the stored records, including aliases such as "Lagos State" and "Egbado North".
+ * An LGA from another state is reported as wrong-state. "Egbado" alone is ambiguous.
+ * A postcode is accepted when it matches either the 6-digit shape or NIPOST's 5-segment code.
+ * A valid postcode is not treated as proof that it belongs to that LGA.
+ */
+export function checkAddress(input: { state: string; lga: string; postcode: string }): AddressCheck {
+  const match = matchLga(input.state, input.lga);
+  const issues = [...match.issues];
+
   const postcode = input.postcode.trim() === '' ? undefined : parsePostcode(input.postcode);
   if (input.postcode.trim() === '') issues.push({ field: 'postcode', code: 'missing' });
   else if (!postcode) issues.push({ field: 'postcode', code: 'invalid' });
 
   return {
     ok: issues.length === 0,
-    ...(state ? { state } : {}),
-    ...(lga ? { lga } : {}),
+    ...(match.state ? { state: match.state } : {}),
+    ...(match.lga ? { lga: match.lga } : {}),
     ...(postcode ? { postcode } : {}),
     issues,
   };

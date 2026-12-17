@@ -5,6 +5,7 @@ import {
   ZONES,
   checkAddress,
   createNipostClient,
+  getLGA,
   getLGAs,
   getPackageInfo,
   getStateByCode,
@@ -14,6 +15,7 @@ import {
   getStatesByZone,
   isValidPostcode,
   NipostRequestError,
+  nextAddress,
   parsePostcode,
   searchLGAs,
 } from '../src/index.ts';
@@ -221,6 +223,50 @@ test('callers cannot change the data inside the package', () => {
   assert.equal(getLGAs('Lagos').length, 20);
 });
 
+test('getLGA resolves one LGA and reports ambiguity or the wrong state', () => {
+  const ikeja = getLGA('Lagos State', 'ikeja');
+  assert.equal(ikeja.ok, true);
+  assert.equal(ikeja.lga?.name, 'Ikeja');
+  assert.equal(ikeja.lga?.stateCode, 'LA');
+
+  const yewa = getLGA('Ogun', 'Egbado North');
+  assert.equal(yewa.ok, true);
+  assert.equal(yewa.lga?.name, 'Yewa North');
+
+  const ambiguous = getLGA('Ogun', 'Egbado');
+  assert.equal(ambiguous.ok, false);
+  assert.equal(ambiguous.code, 'ambiguous');
+  assert.equal(ambiguous.state?.code, 'OG');
+
+  const wrong = getLGA('Lagos', 'Irepodun');
+  assert.equal(wrong.code, 'wrong-state');
+  assert.equal(getLGA('Lagos', 'Nope').code, 'unknown');
+  assert.equal(getLGA(' ', 'Ikeja').code, 'missing');
+});
+
+test('nextAddress clears an LGA that does not belong to the new state', () => {
+  assert.deepEqual(nextAddress({ state: 'LA', lga: 'Ikeja' }, { state: 'Ogun' }), {
+    state: 'OG',
+    lga: '',
+  });
+  assert.deepEqual(nextAddress({ state: 'LA', lga: 'Ikeja' }, { state: 'Lagos State' }), {
+    state: 'LA',
+    lga: 'Ikeja',
+  });
+  assert.deepEqual(nextAddress({ state: 'OG', lga: '' }, { lga: 'Egbado North' }), {
+    state: 'OG',
+    lga: 'Yewa North',
+  });
+  assert.deepEqual(nextAddress({ state: 'OG', lga: 'Yewa North' }, { lga: 'Egbado' }), {
+    state: 'OG',
+    lga: '',
+  });
+  assert.deepEqual(nextAddress({ state: 'Not A State', lga: 'Ikeja' }, { state: 'Nope' }), {
+    state: 'Nope',
+    lga: '',
+  });
+});
+
 test('checkAddress resolves a Lagos form and rejects an LGA from another state', () => {
   const ok = checkAddress({ state: 'Lagos State', lga: 'ikeja', postcode: '100001' });
   assert.equal(ok.ok, true);
@@ -327,6 +373,24 @@ test('NIPOST client returns the lookup body and does not store a directory', asy
 
   const invalid = await client.lookup('invalid-code');
   assert.deepEqual(invalid, { postcode: 'LA-11-W06-TC-10', valid: false });
+
+  const catalog = createNipostClient({
+    apiKey: 'nipost_test_key',
+    baseUrl: 'https://nipost.test',
+    fetch: (async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      requests.push({ url, key: null });
+      if (url.includes('/lgas')) {
+        return Response.json({ data: { lgas: [{ code: '11', name: 'IKEJA' }] } });
+      }
+      return Response.json({ data: { districts: [{ code: 'W06', name: 'should not be kept' }] } });
+    }) as typeof fetch,
+  });
+
+  assert.deepEqual(await catalog.listLgas('la'), [{ code: '11', name: 'IKEJA' }]);
+  assert.match(requests.at(-1)?.url ?? '', /\/v1\/reference\/lgas\?state=LA/);
+  assert.deepEqual(await catalog.listDistricts('LA', '1'), [{ code: 'W06' }]);
+  assert.match(requests.at(-1)?.url ?? '', /state=LA&lga=01/);
 
   await assert.rejects(client.lookup('missing'), (error: unknown) => {
     assert.ok(error instanceof NipostRequestError);
