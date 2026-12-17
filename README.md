@@ -22,9 +22,9 @@ Accurate Nigerian location data for developers: 36 states, the Federal Capital T
 ## Features
 
 - All 36 states plus the FCT (stored as **Abuja**, code `FC`)
-- Capital and a stable two-letter code on every state
+- Capital, a stable two-letter code, the ISO 3166-2 code, and the geopolitical zone on every state
 - All 774 LGAs, including the 6 FCT area councils
-- Case-insensitive lookups by state name, state code, and partial LGA name
+- Lookups that accept `Lagos State`, hyphens (`Akwa-Ibom`, `Aba-North`), ISO codes (`NG-LA`), and the former Ogun names `Egbado North` and `Egbado South`
 - TypeScript types, plus ESM and CommonJS builds
 - A postcode **format** check for the 6-digit Nigerian pattern
 
@@ -47,8 +47,10 @@ Works on current Node.js LTS releases. The package publishes ESM (`import`) and 
 ```ts
 import {
   getStates,
+  getStatesByZone,
   getStateByCode,
   getStateByName,
+  getStateWithLGAs,
   getLGAs,
   searchLGAs,
   isValidPostcode,
@@ -56,11 +58,16 @@ import {
 } from 'nigeria-location-data';
 
 const states = getStates();
-// 37 records. First item:
-// { name: 'Abia', capital: 'Umuahia', code: 'AB' }
+// 37 records, dataset order. First item:
+// { name: 'Abia', capital: 'Umuahia', code: 'AB', iso: 'NG-AB', zone: 'South East' }
+
+const alphabetical = getStates({ sort: 'name' });
+
+const southWest = getStatesByZone('South West');
+// Ekiti, Lagos, Ogun, Ondo, Osun, Oyo
 
 const lagos = getStateByCode('la');
-// { name: 'Lagos', capital: 'Ikeja', code: 'LA' }
+// { name: 'Lagos', capital: 'Ikeja', code: 'LA', iso: 'NG-LA', zone: 'South West' }
 
 const rivers = getStateByName('rivers');
 // { name: 'Rivers', capital: 'Port Harcourt', code: 'RI' }
@@ -94,9 +101,14 @@ const stateOptions = getStates().map((state) => ({
 }));
 
 const lgaOptions = getLGAs('Lagos').map((lga) => lga.name);
+
+const lagosWithLGAs = getStateWithLGAs('NG-LA');
+// the Lagos state record plus lgas: ['Agege', 'Ajeromi-Ifelodun', ...]
 ```
 
-The FCT is stored as `Abuja` with code `FC`. These all return that record and its six area councils (Abaji, Abuja Municipal, Bwari, Gwagwalada, Kuje, Kwali):
+These all resolve to Lagos: `Lagos`, `Lagos State`, `LA`, and `NG-LA`. `Akwa-Ibom` resolves to Akwa Ibom. `getStateByCode` still accepts the two-letter code only, so `NG-LA` is not a code.
+
+The FCT is stored as `Abuja` with code `FC` and ISO code `NG-FC`. These all return that record and its six area councils (Abaji, Abuja Municipal, Bwari, Gwagwalada, Kuje, Kwali):
 
 ```ts
 getStateByName('FCT');
@@ -120,14 +132,14 @@ const {
 } = require('nigeria-location-data');
 
 console.log(getStateByCode('KN'));
-// { name: 'Kano', capital: 'Kano', code: 'KN' }
+// { name: 'Kano', capital: 'Kano', code: 'KN', iso: 'NG-KN', zone: 'North West' }
 
 console.log(getLGAs('Kano').length); // 44
 ```
 
 ## Data reference
 
-States and LGAs are separate lists. A state does not embed its LGAs; join them with `getLGAs(state.name)`.
+States and LGAs are separate lists. A state does not embed its LGAs. Join them with `getLGAs(state.name)` or `getStateWithLGAs(state.code)`.
 
 State:
 
@@ -135,7 +147,9 @@ State:
 {
   name: 'Lagos',
   capital: 'Ikeja',
-  code: 'LA'
+  code: 'LA',
+  iso: 'NG-LA',
+  zone: 'South West'
 }
 ```
 
@@ -148,24 +162,28 @@ LGA:
 }
 ```
 
-Joined view you can build yourself:
+`getStateWithLGAs('LA')` returns that state plus `lgas`, an array of LGA names:
 
 ```ts
 {
   name: 'Lagos',
   capital: 'Ikeja',
   code: 'LA',
+  iso: 'NG-LA',
+  zone: 'South West',
   lgas: ['Agege', 'Ajeromi-Ifelodun', 'Alimosho', 'Ikeja', 'Ikorodu']
 }
 ```
 
 Notes:
 
-- Lookups trim whitespace and ignore case. `getStateByCode('la')` and `getStateByName(' LAGOS ')` both resolve.
-- `getStateByCode` and `getStateByName` return `undefined` when nothing matches.
-- `getStateByName` and `getLGAs` accept a state name (`Lagos`), a two-letter code (`LA`), or an FCT alias (`FCT`, `Federal Capital Territory`). `getStateByCode` accepts the code only (`FC`, not `FCT`).
+- Lookups trim whitespace, ignore case, and treat hyphens as spaces. `getStateByCode('la')`, `getStateByName(' LAGOS ')`, and `getStateByName('Lagos State')` all resolve.
+- `getStateByCode` and `getStateByName` return `undefined` when nothing matches. `getStateWithLGAs` does too.
+- `getStateByName`, `getLGAs`, and `getStateWithLGAs` accept a state name (`Lagos`, `Lagos State`, `Akwa-Ibom`), a two-letter code (`LA`), an ISO code (`NG-LA`), or an FCT alias (`FCT`, `Federal Capital Territory`). `getStateByCode` accepts the two-letter code only (`FC`, not `FCT` or `NG-FC`).
+- `getStates()` keeps dataset order. `getStates({ sort: 'name' })` and `getStates({ sort: 'code' })` sort ascending. Abuja sorts with the name `Abuja`.
+- `getStatesByZone` accepts `South West`, `south-west`, and `southwest`. An unknown zone returns `[]`.
 - `getLGAs` returns `[]` when nothing matches. It does not throw.
-- `searchLGAs` matches a substring of the LGA name. An empty query returns `[]`.
+- `searchLGAs` matches a substring of the LGA name. `Aba-North` finds `Aba North`. `Egbado North` finds `Yewa North`, which is the stored name. An empty query returns `[]`.
 - Every helper returns a new array and new objects. Changing a result does not change the next call.
 - This package does not ship a towns or cities list, and it does not map a postcode to a place.
 
@@ -173,11 +191,13 @@ Notes:
 
 | Helper | Params | Returns | Description | Notes |
 | :-- | :-- | :-- | :-- | :-- |
-| `getStates` | `()` | `State[]` | Every state, including Abuja (FCT). | Dataset order. 37 records. |
-| `getStateByCode` | `(code: string)` | `State \| undefined` | One state by its two-letter code. | Case-insensitive. `LA` is Lagos, `FC` is Abuja. |
-| `getStateByName` | `(name: string)` | `State \| undefined` | One state by name, code, or FCT alias. | `Lagos`, `LA`, `FCT`, and `Federal Capital Territory` all work. |
-| `getLGAs` | `(stateName: string)` | `LGA[]` | LGAs (or FCT area councils) for that state. | Accepts a name, a code, or an FCT alias. `[]` if unknown. |
-| `searchLGAs` | `(query: string)` | `LGA[]` | LGAs whose name contains `query`. | Case-insensitive. Empty query returns `[]`. |
+| `getStates` | `(options?)` | `State[]` | Every state, including Abuja (FCT). | Dataset order, or `sort: 'name'` / `sort: 'code'`. 37 records. |
+| `getStatesByZone` | `(zone: string)` | `State[]` | States in one geopolitical zone. | `South West`, `south-west`, and `southwest` match. `[]` if unknown. |
+| `getStateByCode` | `(code: string)` | `State \| undefined` | One state by its two-letter code. | Case-insensitive. `LA` is Lagos, `FC` is Abuja. Not `NG-LA`. |
+| `getStateByName` | `(name: string)` | `State \| undefined` | One state by name, code, ISO code, or FCT alias. | `Lagos State`, `Akwa-Ibom`, `LA`, `NG-LA`, and `FCT` all work. |
+| `getStateWithLGAs` | `(query: string)` | `StateWithLGAs \| undefined` | One state plus its LGA names. | Same queries as `getStateByName`. |
+| `getLGAs` | `(stateName: string)` | `LGA[]` | LGAs (or FCT area councils) for that state. | Same queries as `getStateByName`. `[]` if unknown. |
+| `searchLGAs` | `(query: string)` | `LGA[]` | LGAs whose name contains `query`. | Hyphens match spaces. `Egbado North` finds `Yewa North`. |
 | `isValidPostcode` | `(postcode: string)` | `boolean` | Whether the value is exactly 6 digits. | Format only. Does not check that the code exists. |
 | `getPackageInfo` | `()` | `string` | Short readiness string with the package version. | Useful as a smoke check after install. |
 
@@ -186,12 +206,14 @@ Notes:
 Types are exported from the package entry:
 
 ```ts
-import type { State, LGA } from 'nigeria-location-data';
+import type { LGA, State, StateWithLGAs, Zone } from 'nigeria-location-data';
 
 export interface State {
   name: string;
   capital: string;
   code: string;
+  iso: string;
+  zone: Zone;
 }
 
 export interface LGA {
@@ -210,45 +232,47 @@ export interface LGA {
 
 774 LGAs in total. Abuja’s 6 rows are the FCT area councils.
 
-| State | Code | Capital | LGAs |
-| :-- | :-- | :-- | --: |
-| Abia | AB | Umuahia | 17 |
-| Adamawa | AD | Yola | 21 |
-| Akwa Ibom | AK | Uyo | 31 |
-| Anambra | AN | Awka | 21 |
-| Bauchi | BA | Bauchi | 20 |
-| Bayelsa | BY | Yenagoa | 8 |
-| Benue | BE | Makurdi | 23 |
-| Borno | BO | Maiduguri | 27 |
-| Cross River | CR | Calabar | 18 |
-| Delta | DE | Asaba | 25 |
-| Ebonyi | EB | Abakaliki | 13 |
-| Edo | ED | Benin City | 18 |
-| Ekiti | EK | Ado-Ekiti | 16 |
-| Enugu | EN | Enugu | 17 |
-| Gombe | GO | Gombe | 11 |
-| Imo | IM | Owerri | 27 |
-| Jigawa | JI | Dutse | 27 |
-| Kaduna | KD | Kaduna | 23 |
-| Kano | KN | Kano | 44 |
-| Katsina | KT | Katsina | 34 |
-| Kebbi | KE | Birnin Kebbi | 21 |
-| Kogi | KO | Lokoja | 21 |
-| Kwara | KW | Ilorin | 16 |
-| Lagos | LA | Ikeja | 20 |
-| Nasarawa | NA | Lafia | 13 |
-| Niger | NI | Minna | 25 |
-| Ogun | OG | Abeokuta | 20 |
-| Ondo | ON | Akure | 18 |
-| Osun | OS | Osogbo | 30 |
-| Oyo | OY | Ibadan | 33 |
-| Plateau | PL | Jos | 17 |
-| Rivers | RI | Port Harcourt | 23 |
-| Sokoto | SO | Sokoto | 23 |
-| Taraba | TA | Jalingo | 16 |
-| Yobe | YO | Damaturu | 17 |
-| Zamfara | ZA | Gusau | 14 |
-| Abuja (FCT) | FC | Abuja | 6 |
+Ogun’s current names `Yewa North` and `Yewa South` are stored. `searchLGAs('Egbado North')` and `searchLGAs('Egbado South')` still find those records.
+
+| State | Code | ISO | Zone | Capital | LGAs |
+| :-- | :-- | :-- | :-- | :-- | --: |
+| Abia | AB | NG-AB | South East | Umuahia | 17 |
+| Adamawa | AD | NG-AD | North East | Yola | 21 |
+| Akwa Ibom | AK | NG-AK | South South | Uyo | 31 |
+| Anambra | AN | NG-AN | South East | Awka | 21 |
+| Bauchi | BA | NG-BA | North East | Bauchi | 20 |
+| Bayelsa | BY | NG-BY | South South | Yenagoa | 8 |
+| Benue | BE | NG-BE | North Central | Makurdi | 23 |
+| Borno | BO | NG-BO | North East | Maiduguri | 27 |
+| Cross River | CR | NG-CR | South South | Calabar | 18 |
+| Delta | DE | NG-DE | South South | Asaba | 25 |
+| Ebonyi | EB | NG-EB | South East | Abakaliki | 13 |
+| Edo | ED | NG-ED | South South | Benin City | 18 |
+| Ekiti | EK | NG-EK | South West | Ado-Ekiti | 16 |
+| Enugu | EN | NG-EN | South East | Enugu | 17 |
+| Gombe | GO | NG-GO | North East | Gombe | 11 |
+| Imo | IM | NG-IM | South East | Owerri | 27 |
+| Jigawa | JI | NG-JI | North West | Dutse | 27 |
+| Kaduna | KD | NG-KD | North West | Kaduna | 23 |
+| Kano | KN | NG-KN | North West | Kano | 44 |
+| Katsina | KT | NG-KT | North West | Katsina | 34 |
+| Kebbi | KE | NG-KE | North West | Birnin Kebbi | 21 |
+| Kogi | KO | NG-KO | North Central | Lokoja | 21 |
+| Kwara | KW | NG-KW | North Central | Ilorin | 16 |
+| Lagos | LA | NG-LA | South West | Ikeja | 20 |
+| Nasarawa | NA | NG-NA | North Central | Lafia | 13 |
+| Niger | NI | NG-NI | North Central | Minna | 25 |
+| Ogun | OG | NG-OG | South West | Abeokuta | 20 |
+| Ondo | ON | NG-ON | South West | Akure | 18 |
+| Osun | OS | NG-OS | South West | Osogbo | 30 |
+| Oyo | OY | NG-OY | South West | Ibadan | 33 |
+| Plateau | PL | NG-PL | North Central | Jos | 17 |
+| Rivers | RI | NG-RI | South South | Port Harcourt | 23 |
+| Sokoto | SO | NG-SO | North West | Sokoto | 23 |
+| Taraba | TA | NG-TA | North East | Jalingo | 16 |
+| Yobe | YO | NG-YO | North East | Damaturu | 17 |
+| Zamfara | ZA | NG-ZA | North West | Gusau | 14 |
+| Abuja (FCT) | FC | NG-FC | North Central | Abuja | 6 |
 
 ## Local development
 
@@ -283,7 +307,7 @@ Before the first publish that includes these links:
 
 ```bash
 npm whoami          # confirm you are logged into the right npm account
-npm version patch   # 0.3.1 is already set for the link update; use this for later fixes
+npm version patch   # 0.4.0 is already set for this release; use this for later fixes
 npm publish         # ships dist/, README, and LICENSE
 ```
 
