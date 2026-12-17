@@ -25,8 +25,11 @@ Accurate Nigerian location data for developers: 36 states, the Federal Capital T
 - Capital, a stable two-letter code, the ISO 3166-2 code, and the geopolitical zone on every state
 - All 774 LGAs, including the 6 FCT area councils
 - Lookups that accept `Lagos State`, hyphens (`Akwa-Ibom`, `Aba-North`), ISO codes (`NG-LA`), and the former Ogun names `Egbado North` and `Egbado South`
+- LGA search that ranks names starting with the query first, and can stay inside one state
+- `checkAddress` for a state, LGA, and postcode on form submit
+- A parser for the 6-digit postcode and for NIPOST's newer 5-segment code
+- An optional NIPOST lookup client that uses your own API key and ships no postcode directory
 - TypeScript types, plus ESM and CommonJS builds
-- A postcode **format** check for the 6-digit Nigerian pattern
 
 ## Installation
 
@@ -53,6 +56,8 @@ import {
   getStateWithLGAs,
   getLGAs,
   searchLGAs,
+  checkAddress,
+  parsePostcode,
   isValidPostcode,
   getPackageInfo,
 } from 'nigeria-location-data';
@@ -74,16 +79,25 @@ const rivers = getStateByName('rivers');
 
 const lagosLGAs = getLGAs('Lagos');
 // [
-//   { name: 'Agege', state: 'Lagos' },
-//   { name: 'Ajeromi-Ifelodun', state: 'Lagos' },
-//   { name: 'Alimosho', state: 'Lagos' },
+//   { name: 'Agege', state: 'Lagos', stateCode: 'LA' },
+//   { name: 'Ajeromi-Ifelodun', state: 'Lagos', stateCode: 'LA' },
 //   ...
 // ]
 
-// Partial, case-insensitive match, in dataset order. Useful for autocomplete.
+// Names that start with the query come first. Pass a state to stay inside it.
 const matches = searchLGAs('ike');
 // Ikere (Ekiti), Ikeduru (Imo), Ikeja (Lagos), Ikenne (Ogun)
+const ikeja = searchLGAs('ikeja', { state: 'LA' });
 
+const submitted = checkAddress({
+  state: 'Lagos State',
+  lga: 'ikeja',
+  postcode: '100001',
+});
+// submitted.ok === true
+// submitted.postcode describes the 6-digit shape. It does not claim the code belongs to Ikeja.
+
+console.log(parsePostcode('LA-11-W06-TC-10')?.system); // "nipost"
 console.log(isValidPostcode('100001')); // true
 console.log(isValidPostcode('12345'));  // false
 
@@ -158,7 +172,8 @@ LGA:
 ```ts
 {
   name: 'Ikeja',
-  state: 'Lagos'
+  state: 'Lagos',
+  stateCode: 'LA'
 }
 ```
 
@@ -183,9 +198,11 @@ Notes:
 - `getStates()` keeps dataset order. `getStates({ sort: 'name' })` and `getStates({ sort: 'code' })` sort ascending. Abuja sorts with the name `Abuja`.
 - `getStatesByZone` accepts `South West`, `south-west`, and `southwest`. An unknown zone returns `[]`.
 - `getLGAs` returns `[]` when nothing matches. It does not throw.
-- `searchLGAs` matches a substring of the LGA name. `Aba-North` finds `Aba North`. `Egbado North` finds `Yewa North`, which is the stored name. An empty query returns `[]`.
+- `searchLGAs` matches a substring of the LGA name. Names that start with the query come first. `searchLGAs('ikeja', { state: 'LA' })` stays in Lagos. An unknown state returns `[]`. An empty query returns `[]`.
+- `Aba-North` finds `Aba North`. `Egbado North` finds `Yewa North`, which is the stored name. `Egbado` finds both Yewa LGAs.
+- `checkAddress` resolves the state and the LGA, and parses the postcode. An LGA from another state is `wrong-state`. `Egbado` alone is `ambiguous`. A parsed postcode is not linked to the LGA.
 - Every helper returns a new array and new objects. Changing a result does not change the next call.
-- This package does not ship a towns or cities list, and it does not map a postcode to a place.
+- This package does not ship a towns or cities list, and it does not store a postcode directory.
 
 ## API
 
@@ -197,8 +214,11 @@ Notes:
 | `getStateByName` | `(name: string)` | `State \| undefined` | One state by name, code, ISO code, or FCT alias. | `Lagos State`, `Akwa-Ibom`, `LA`, `NG-LA`, and `FCT` all work. |
 | `getStateWithLGAs` | `(query: string)` | `StateWithLGAs \| undefined` | One state plus its LGA names. | Same queries as `getStateByName`. |
 | `getLGAs` | `(stateName: string)` | `LGA[]` | LGAs (or FCT area councils) for that state. | Same queries as `getStateByName`. `[]` if unknown. |
-| `searchLGAs` | `(query: string)` | `LGA[]` | LGAs whose name contains `query`. | Hyphens match spaces. `Egbado North` finds `Yewa North`. |
-| `isValidPostcode` | `(postcode: string)` | `boolean` | Whether the value is exactly 6 digits. | Format only. Does not check that the code exists. |
+| `searchLGAs` | `(query, options?)` | `LGA[]` | LGAs whose name contains `query`. | Prefix matches come first. `options.state` limits the search. `[]` if the query or state is unknown. |
+| `checkAddress` | `({ state, lga, postcode })` | `AddressCheck` | Canonical state, LGA, and parsed postcode for a form submit. | `ok` is true only when all three resolve. The postcode is not checked against the LGA. |
+| `parsePostcode` | `(value: string)` | `PostcodeInfo \| undefined` | Reads a 6-digit code or a 5-segment NIPOST code. | Does not look up a place. The LGA segment stays a number. |
+| `isValidPostcode` | `(postcode: string)` | `boolean` | Whether the value is exactly 6 digits. | The older shape only. Use `parsePostcode` for the 5-segment code. |
+| `createNipostClient` | `({ apiKey })` | client | `lookup(code)` calls NIPOST with your key. | No directory is shipped. HTTP failures throw `NipostRequestError`. |
 | `getPackageInfo` | `()` | `string` | Short readiness string with the package version. | Useful as a smoke check after install. |
 
 ## TypeScript
@@ -219,6 +239,7 @@ export interface State {
 export interface LGA {
   name: string;
   state: string;
+  stateCode: string;
 }
 ```
 
@@ -226,7 +247,13 @@ export interface LGA {
 
 ## Postcodes
 
-`isValidPostcode` accepts a string of exactly six digits, such as `100001`, and rejects shorter, longer, or non-numeric values. It does not store a postcode directory and cannot tell you which state or LGA a code belongs to.
+`isValidPostcode` accepts a string of exactly six digits, such as `100001`, and rejects shorter, longer, or non-numeric values.
+
+`parsePostcode` also accepts NIPOST's newer code, such as `LA-11-W06-TC-10` or `LA 11 W06 TC 10`. It returns the state when those two letters match a code in this package, and it returns the LGA segment as a number. It does not turn that number into an LGA name.
+
+For a 6-digit code, the fourth digit is the delivery kind from the NIPOST standard: `0` is a post office, `1` is rural, and `2` is urban. The function does not name the postal region, and it does not say which LGA the code belongs to.
+
+`createNipostClient({ apiKey })` is the optional live lookup. `lookup(code)` sends the code to `https://api.postcode.gov.ng/v1/lookup` with your key and returns the state, LGA, and locality NIPOST sends back. You supply the key. This package does not include their directory.
 
 ## Coverage
 
@@ -307,7 +334,7 @@ Before the first publish that includes these links:
 
 ```bash
 npm whoami          # confirm you are logged into the right npm account
-npm version patch   # 0.4.0 is already set for this release; use this for later fixes
+npm version patch   # 1.0.0 is already set for this release; use this for later fixes
 npm publish         # ships dist/, README, and LICENSE
 ```
 

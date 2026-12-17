@@ -21,6 +21,8 @@ export interface State {
 export interface LGA {
   name: string;
   state: string;
+  /** Two-letter code of the parent state, so a shared LGA name stays unique. */
+  stateCode: string;
 }
 
 export interface StateWithLGAs extends State {

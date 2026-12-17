@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   ZONES,
+  checkAddress,
+  createNipostClient,
   getLGAs,
   getPackageInfo,
   getStateByCode,
@@ -11,6 +13,8 @@ import {
   getStates,
   getStatesByZone,
   isValidPostcode,
+  NipostRequestError,
+  parsePostcode,
   searchLGAs,
 } from '../src/index.ts';
 
@@ -157,11 +161,35 @@ test('getStateWithLGAs joins a state to its LGA names', () => {
   ]);
 });
 
+test('every LGA carries the state code of its parent', () => {
+  for (const state of getStates()) {
+    for (const lga of getLGAs(state.name)) {
+      assert.equal(lga.state, state.name);
+      assert.equal(lga.stateCode, state.code);
+    }
+  }
+});
+
 test('searchLGAs matches partial names and ignores blank queries', () => {
   const names = searchLGAs('ike').map((lga) => `${lga.name}, ${lga.state}`);
-  assert.deepEqual(names.sort(), ['Ikeduru, Imo', 'Ikeja, Lagos', 'Ikenne, Ogun', 'Ikere, Ekiti'].sort());
+  assert.deepEqual(names, ['Ikere, Ekiti', 'Ikeduru, Imo', 'Ikeja, Lagos', 'Ikenne, Ogun']);
+  assert.equal(searchLGAs('ike')[2].stateCode, 'LA');
   assert.deepEqual(searchLGAs(''), []);
   assert.deepEqual(searchLGAs('   '), []);
+});
+
+test('searchLGAs ranks a prefix before a later substring and can stay in one state', () => {
+  const names = searchLGAs('odo').map((lga) => lga.name);
+  assert.ok(names.indexOf('Odogbolu') < names.indexOf('Ado-Odo/Ota'));
+  assert.ok(names.indexOf('Odo Otin') < names.indexOf('Ado-Odo/Ota'));
+
+  assert.deepEqual(
+    searchLGAs('irepodun', { state: 'Kwara' }).map((lga) => `${lga.name}, ${lga.stateCode}`),
+    ['Irepodun, KW'],
+  );
+  assert.deepEqual(searchLGAs('irepodun').map((lga) => lga.stateCode).sort(), ['EK', 'KW', 'OS']);
+  assert.deepEqual(searchLGAs('ikeja', { state: 'NG-LA' }).map((lga) => lga.name), ['Ikeja']);
+  assert.deepEqual(searchLGAs('ikeja', { state: 'Not A State' }), []);
 });
 
 test('searchLGAs treats hyphens as spaces and accepts former Ogun names', () => {
@@ -191,6 +219,120 @@ test('callers cannot change the data inside the package', () => {
   const lgas = getLGAs('Lagos');
   lgas.pop();
   assert.equal(getLGAs('Lagos').length, 20);
+});
+
+test('checkAddress resolves a Lagos form and rejects an LGA from another state', () => {
+  const ok = checkAddress({ state: 'Lagos State', lga: 'ikeja', postcode: '100001' });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.state?.code, 'LA');
+  assert.equal(ok.lga?.stateCode, 'LA');
+  assert.equal(ok.postcode?.system, 'legacy');
+  assert.equal(ok.issues.length, 0);
+
+  const ogun = checkAddress({ state: 'Ogun', lga: 'Egbado North', postcode: 'LA-11-W06-TC-10' });
+  assert.equal(ogun.ok, true);
+  assert.equal(ogun.lga?.name, 'Yewa North');
+  assert.equal(ogun.postcode?.system, 'nipost');
+
+  const wrongState = checkAddress({ state: 'Lagos', lga: 'Irepodun', postcode: '100001' });
+  assert.equal(wrongState.ok, false);
+  assert.deepEqual(wrongState.issues, [{ field: 'lga', code: 'wrong-state' }]);
+
+  const ambiguous = checkAddress({ state: 'Ogun', lga: 'Egbado', postcode: '100001' });
+  assert.deepEqual(ambiguous.issues, [{ field: 'lga', code: 'ambiguous' }]);
+
+  const invalid = checkAddress({ state: 'Lagos', lga: 'Ikeja', postcode: '12345' });
+  assert.deepEqual(invalid.issues, [{ field: 'postcode', code: 'invalid' }]);
+  assert.equal(invalid.lga?.name, 'Ikeja');
+
+  const missing = checkAddress({ state: ' ', lga: '', postcode: '' });
+  assert.deepEqual(
+    missing.issues.map((issue) => issue.code),
+    ['missing', 'missing', 'missing'],
+  );
+});
+
+test('parsePostcode reads both grammars and does not invent a place', () => {
+  assert.deepEqual(parsePostcode(' 100001 '), {
+    system: 'legacy',
+    code: '100001',
+    regionDigit: '1',
+    outward: '100',
+    delivery: 'facility',
+  });
+  assert.equal(parsePostcode('320105')?.system === 'legacy' && parsePostcode('320105')?.delivery, 'rural');
+  assert.equal(parsePostcode('320215')?.system === 'legacy' && parsePostcode('320215')?.delivery, 'urban');
+  assert.equal(parsePostcode('320315')?.system === 'legacy' && parsePostcode('320315')?.delivery, 'other');
+
+  const lagos = parsePostcode('la 11 w06 tc 10');
+  assert.equal(lagos?.system, 'nipost');
+  if (lagos?.system === 'nipost') {
+    assert.equal(lagos.code, 'LA-11-W06-TC-10');
+    assert.equal(lagos.compact, 'LA11W06TC10');
+    assert.equal(lagos.stateCode, 'LA');
+    assert.equal(lagos.state?.name, 'Lagos');
+    assert.equal(lagos.lgaNumber, '11');
+    assert.equal('lga' in lagos, false);
+  }
+
+  assert.equal(parsePostcode('EK-00-A03-FK-01'), undefined);
+  assert.equal(parsePostcode('ZZ-01-A03-FK-01')?.system, 'nipost');
+  if (parsePostcode('ZZ-01-A03-FK-01')?.system === 'nipost') {
+    assert.equal(parsePostcode('ZZ-01-A03-FK-01') && parsePostcode('ZZ-01-A03-FK-01')?.system === 'nipost', true);
+  }
+  const unknownState = parsePostcode('ZZ-01-A03-FK-01');
+  assert.equal(unknownState?.system === 'nipost' && unknownState.state, undefined);
+  assert.equal(parsePostcode('12345'), undefined);
+  assert.equal(isValidPostcode('LA-11-W06-TC-10'), false);
+});
+
+test('NIPOST client returns the lookup body and does not store a directory', async () => {
+  assert.throws(() => createNipostClient({ apiKey: '  ' }), /API key is required/);
+
+  const requests: { url: string; key: string | null }[] = [];
+  const client = createNipostClient({
+    apiKey: 'nipost_test_key',
+    baseUrl: 'https://nipost.test',
+    fetch: (async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const headers = new Headers(init?.headers);
+      requests.push({ url, key: headers.get('X-API-Key') });
+      if (url.includes('missing')) {
+        return new Response('nope', { status: 404 });
+      }
+      const valid = !url.includes('invalid');
+      return Response.json({
+        data: {
+          postcode: 'LA-11-W06-TC-10',
+          valid,
+          administrative_address: valid
+            ? { state_name: 'LAGOS', lga_name: 'IKEJA', locality_name: 'IKEJA', zone: 'SOUTH WEST' }
+            : undefined,
+        },
+      });
+    }) as typeof fetch,
+  });
+
+  const place = await client.lookup('LA-11-W06-TC-10');
+  assert.deepEqual(place, {
+    postcode: 'LA-11-W06-TC-10',
+    valid: true,
+    state: 'LAGOS',
+    lga: 'IKEJA',
+    locality: 'IKEJA',
+    zone: 'SOUTH WEST',
+  });
+  assert.equal(requests[0]?.key, 'nipost_test_key');
+  assert.match(requests[0]?.url ?? '', /code=LA-11-W06-TC-10/);
+
+  const invalid = await client.lookup('invalid-code');
+  assert.deepEqual(invalid, { postcode: 'LA-11-W06-TC-10', valid: false });
+
+  await assert.rejects(client.lookup('missing'), (error: unknown) => {
+    assert.ok(error instanceof NipostRequestError);
+    assert.equal(error.status, 404);
+    return true;
+  });
 });
 
 test('postcode check accepts exactly six digits', () => {

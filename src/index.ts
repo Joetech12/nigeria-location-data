@@ -1,10 +1,16 @@
 import { states, lgas } from './data.ts';
+import { createNipostClient, NipostRequestError } from './nipost.ts';
+import { parsePostcode } from './postcode.ts';
+import type { AddressCheck, AddressIssue } from './address.ts';
 import type { LGA, State, StateSort, StateWithLGAs, Zone } from './types.ts';
 import { ZONES } from './types.ts';
 import packageJson from '../package.json' with { type: 'json' };
 
+export type { AddressCheck, AddressIssue, AddressField, AddressIssueCode } from './address.ts';
 export type { LGA, State, StateSort, StateWithLGAs, Zone };
-export { ZONES };
+export type { LegacyPostcode, NipostPostcode, PostcodeDelivery, PostcodeInfo } from './postcode.ts';
+export type { NipostClientOptions, NipostLookup } from './nipost.ts';
+export { ZONES, createNipostClient, NipostRequestError, parsePostcode };
 
 /**
  * Names people use for the FCT that are not the stored state name ("Abuja")
@@ -40,8 +46,21 @@ function copyState(state: State): State {
   };
 }
 
-function copyLGA(lga: LGA): LGA {
-  return { name: lga.name, state: lga.state };
+const stateCodeByName = new Map(states.map((state) => [state.name, state.code]));
+
+function copyLGA(lga: { name: string; state: string }): LGA {
+  return {
+    name: lga.name,
+    state: lga.state,
+    stateCode: stateCodeByName.get(lga.state) ?? '',
+  };
+}
+
+function exactLgaMatch(name: string, query: string): boolean {
+  const normalized = normalizePlace(name);
+  if (normalized === query) return true;
+  const aliases = LGA_ALIASES.get(normalized) ?? [];
+  return aliases.includes(query);
 }
 
 /**
@@ -146,22 +165,88 @@ export function getLGAs(stateName: string): LGA[] {
   return lgas.filter((lga) => lga.state === state.name).map(copyLGA);
 }
 
-function lgaMatches(name: string, query: string): boolean {
+function lgaRank(name: string, query: string): number {
   const normalizedName = normalizePlace(name);
-  if (normalizedName.includes(query)) return true;
   const aliases = LGA_ALIASES.get(normalizedName) ?? [];
-  return aliases.some((alias) => alias.includes(query));
+  const starts = normalizedName.startsWith(query) || aliases.some((alias) => alias.startsWith(query));
+  if (starts) return 0;
+  const contains = normalizedName.includes(query) || aliases.some((alias) => alias.includes(query));
+  return contains ? 1 : 2;
 }
 
 /**
  * Searches LGAs by partial name (useful for autocomplete).
- * Hyphens and spaces are treated the same. Former names such as "Egbado North"
- * match the current name. The search is case-insensitive.
+ * Names that start with the query come first. Within a rank, dataset order is kept.
+ * Pass `state` to stay inside one state. Hyphens and spaces are treated the same.
+ * An empty query, or an unknown state, returns [].
  */
-export function searchLGAs(query: string): LGA[] {
+export function searchLGAs(query: string, options?: { state?: string }): LGA[] {
   const search = normalizePlace(query);
   if (!search) return [];
-  return lgas.filter((lga) => lgaMatches(lga.name, search)).map(copyLGA);
+
+  let source = lgas;
+  if (options?.state !== undefined) {
+    const state = findState(options.state);
+    if (!state) return [];
+    source = lgas.filter((lga) => lga.state === state.name);
+  }
+
+  return source
+    .map((lga, index) => ({ lga, index, rank: lgaRank(lga.name, search) }))
+    .filter((item) => item.rank < 2)
+    .sort((left, right) => left.rank - right.rank || left.index - right.index)
+    .map((item) => copyLGA(item.lga));
+}
+
+/**
+ * Checks a form submission.
+ * State and LGA resolve to the stored records, including aliases such as "Lagos State" and "Egbado North".
+ * An LGA from another state is reported as wrong-state. "Egbado" alone is ambiguous.
+ * A postcode is accepted when it matches either the 6-digit shape or NIPOST's 5-segment code.
+ * A valid postcode is not treated as proof that it belongs to that LGA.
+ */
+export function checkAddress(input: { state: string; lga: string; postcode: string }): AddressCheck {
+  const issues: AddressIssue[] = [];
+  let state: State | undefined;
+  let lga: LGA | undefined;
+
+  if (input.state.trim() === '') {
+    issues.push({ field: 'state', code: 'missing' });
+  } else {
+    const found = findState(input.state);
+    if (!found) issues.push({ field: 'state', code: 'unknown' });
+    else state = copyState(found);
+  }
+
+  if (input.lga.trim() === '') {
+    issues.push({ field: 'lga', code: 'missing' });
+  } else if (!state) {
+    issues.push({ field: 'lga', code: 'unknown' });
+  } else {
+    const query = normalizePlace(input.lga);
+    const inState = lgas.filter((item) => item.state === state?.name && exactLgaMatch(item.name, query));
+    if (inState.length === 1) {
+      lga = copyLGA(inState[0]);
+    } else if (inState.length > 1) {
+      issues.push({ field: 'lga', code: 'ambiguous' });
+    } else if (lgas.some((item) => exactLgaMatch(item.name, query))) {
+      issues.push({ field: 'lga', code: 'wrong-state' });
+    } else {
+      issues.push({ field: 'lga', code: 'unknown' });
+    }
+  }
+
+  const postcode = input.postcode.trim() === '' ? undefined : parsePostcode(input.postcode);
+  if (input.postcode.trim() === '') issues.push({ field: 'postcode', code: 'missing' });
+  else if (!postcode) issues.push({ field: 'postcode', code: 'invalid' });
+
+  return {
+    ok: issues.length === 0,
+    ...(state ? { state } : {}),
+    ...(lga ? { lga } : {}),
+    ...(postcode ? { postcode } : {}),
+    issues,
+  };
 }
 
 /**

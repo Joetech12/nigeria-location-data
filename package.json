@@ -1,6 +1,6 @@
 {
   "name": "nigeria-location-data",
-  "version": "0.4.0",
+  "version": "1.0.0",
   "description": "Accurate Nigerian location data: 36 states, the FCT, capitals, ISO codes, geopolitical zones, all 774 LGAs, and postcode helpers",
   "type": "module",
   "sideEffects": false,
