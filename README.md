@@ -1,6 +1,8 @@
-# Nigeria Location Data (States, LGA, Post Codes)
+# Nigeria Location Data (States, LGAs, Locations, Post Codes)
 
-Accurate Nigerian location data for developers: 36 states, the Federal Capital Territory, capitals, two-letter codes, and all 774 Local Government Areas, with lookup helpers and a postcode format check.
+Typed helpers for a Nigerian address form: the 36 states, the FCT, all 774 local government areas, and the checkout location inside them.
+
+A lookup accepts `Lagos`, `Lagos State`, `LA`, `NG-LA`, and `Akwa-Ibom`. The same LGA name in two states stays distinct, and changing the state clears an LGA that does not belong there. `getPlaces`, `searchPlaces`, and `placeLabel` then fill the location field with familiar locations used by top platforms in Nigeria: **Ikeja (Allen Avenue)**, **Onitsha (Main Market)**, **Benin City (Sapele Road)**, and **Ado-Ekiti (Odo Ado)**. Lagos has 299 of those names. The same helpers cover all 37 states.
 
 **Docs:** [nigeria-location-data.vercel.app](https://nigeria-location-data.vercel.app) · **npm:** [nigeria-location-data](https://www.npmjs.com/package/nigeria-location-data) · **Source:** [github.com/Joetech12/nigeria-location-data](https://github.com/Joetech12/nigeria-location-data)
 
@@ -11,6 +13,7 @@ Accurate Nigerian location data for developers: 36 states, the Federal Capital T
 ## Quick links
 
 - **Install**: [Installation](#installation)
+- **Places**: [Relatable locations](#relatable-locations)
 - **Use it**: [Usage](#usage)
 - **Data shape**: [Data reference](#data-reference)
 - **Helpers**: [API](#api)
@@ -29,6 +32,9 @@ Accurate Nigerian location data for developers: 36 states, the Federal Capital T
 - `getLGA` for one LGA while the form is still being filled
 - `nextAddress` so changing state clears an LGA that does not belong there
 - `checkAddress` for a state, LGA, and postcode on form submit
+- `getPlaces` for the relatable locations used by top ecommerce platforms in Nigeria: cities, areas, estates, and neighborhoods. 875 places, 299 of them in Lagos
+- `searchPlaces` for autocomplete. `lekki` inside Lagos returns Lekki, then Lekki Phase 1, Admiralty Way, Fola Osibo, and the rest of that corridor
+- `placeLabel` for the dropdown text: `Ikeja (Allen Avenue)`, `Yaba (Sabo)`, `Ikoyi (Banana Island)`
 - A parser for the 6-digit postcode and for NIPOST's newer 5-segment code
 - An optional NIPOST lookup client that uses your own API key and ships no postcode directory
 - TypeScript types, plus ESM and CommonJS builds
@@ -44,6 +50,68 @@ pnpm add nigeria-location-data
 ```
 
 Works on current Node.js LTS releases. The package publishes ESM (`import`) and CommonJS (`require`), with TypeScript declarations. Use it in Node directly, or bundle it with Vite, Webpack, or another bundler for the browser.
+
+## Relatable locations
+
+These are the location names shoppers already see on Nigeria's top ecommerce platforms: a city, an area, an estate, or a neighborhood. An LGA is the legal area. A place is the name inside it. Ikeja is both. Allen Avenue is a place inside Ikeja.
+
+`getPlaces` returns that list for the state you pass. `placeLabel` is the text in the dropdown. `searchPlaces` is the autocomplete.
+
+```ts
+import { getPlaces, placeLabel, searchPlaces } from 'nigeria-location-data';
+
+const lagos = getPlaces('Lagos');
+lagos.length; // 299
+
+placeLabel(lagos.find((place) => place.name === 'Ikeja')!);
+// "Ikeja"
+
+placeLabel(lagos.find((place) => place.name === 'Allen Avenue')!);
+// "Ikeja (Allen Avenue)"
+
+placeLabel(lagos.find((place) => place.area === 'Yaba' && place.name === 'Sabo')!);
+// "Yaba (Sabo)"
+
+placeLabel(lagos.find((place) => place.name === 'Banana Island')!);
+// "Ikoyi (Banana Island)"
+
+placeLabel(lagos.find((place) => place.name === '4th Avenue')!);
+// "Festac Town (4th Avenue)"
+
+searchPlaces('lekki', { state: 'LA' }).slice(0, 4).map(placeLabel);
+// [
+//   "Lekki",
+//   "Lekki (Lekki Phase 1)",
+//   "Lekki (Admiralty Way)",
+//   "Lekki (Fola Osibo)",
+// ]
+
+searchPlaces('yaba', { state: 'Lagos' }).slice(0, 4).map(placeLabel);
+// ["Yaba", "Yaba (Sabo)", "Yaba (Tejuosho)", "Yaba (Alagomeji)"]
+
+searchPlaces('sabo', { state: 'LA' }).map(placeLabel);
+// ["Yaba (Sabo)", "Ikorodu (Sabo)"]
+```
+
+`Lagos`, `Lagos State`, `LA`, and `NG-LA` all return those 299 records. `getPlaces()` with no argument returns all 875. An unknown state returns `[]`.
+
+Allen Avenue comes back as:
+
+```ts
+{
+  name: 'Allen Avenue',
+  area: 'Ikeja',
+  lga: 'Ikeja',
+  state: 'Lagos',
+  stateCode: 'LA'
+}
+```
+
+`area` is the wider name a neighborhood belongs to. `lga` is set only when the place sits in that one local government area. `placeLabel` joins the area and the name for a select. A place with no area, such as Ikeja or Lekki, stays as its own name.
+
+Search matches the name, the area, and the label. A name that starts with the query comes first. `searchPlaces('egbeda')` returns Egbeda in Lagos and Egbeda in Oyo. `searchPlaces('magboro', { state: 'Lagos' })` is `[]`, because Magboro is in Ogun.
+
+The list is that checkout vocabulary, for every state. It is not every street, ward, or village, and a name in the list is not a promise that a particular courier delivers there. Agbara, Magboro, Ogijo, Alagbado, and Ibese are in Ogun. Mararaba is in Nasarawa.
 
 ## Usage
 
@@ -206,12 +274,16 @@ Notes:
 - `nextAddress` stores the state code. Changing Lagos to Ogun clears Ikeja. `Egbado North` is stored as `Yewa North`.
 - `checkAddress` resolves the state and the LGA, and parses the postcode. A parsed postcode is not linked to the LGA.
 - Every helper returns a new array and new objects. Changing a result does not change the next call.
-- This package does not ship a towns or cities list, and it does not store a postcode directory.
+- Relatable locations are documented in [Relatable locations](#relatable-locations). `lga` is omitted when a place spans more than one local government area, as with Idi Araba and Ogbomoso.
+- This package does not store a postcode directory.
 
 ## API
 
 | Helper | Params | Returns | Description | Notes |
 | :-- | :-- | :-- | :-- | :-- |
+| `getPlaces` | `(state?)` | `Place[]` | Relatable checkout locations: cities, areas, estates, and neighborhoods. | `getPlaces('Lagos')` is 299 records. Omit the state for all 875. `[]` if the state query matches nothing. |
+| `searchPlaces` | `(query, options?)` | `Place[]` | Places whose name or area contains `query`. | `searchPlaces('lekki', { state: 'LA' })` starts with Lekki, then Lekki Phase 1. Prefix matches come first. |
+| `placeLabel` | `(place)` | `string` | Dropdown text for a place. | `Ikeja (Allen Avenue)`, `Yaba (Sabo)`, `Ikoyi (Banana Island)`. The name alone when there is no area. |
 | `getStates` | `(options?)` | `State[]` | Every state, including Abuja (FCT). | Dataset order, or `sort: 'name'` / `sort: 'code'`. 37 records. |
 | `getStatesByZone` | `(zone: string)` | `State[]` | States in one geopolitical zone. | `South West`, `south-west`, and `southwest` match. `[]` if unknown. |
 | `getStateByCode` | `(code: string)` | `State \| undefined` | One state by its two-letter code. | Case-insensitive. `LA` is Lagos, `FC` is Abuja. Not `NG-LA`. |
@@ -232,7 +304,7 @@ Notes:
 Types are exported from the package entry:
 
 ```ts
-import type { LGA, State, StateWithLGAs, Zone } from 'nigeria-location-data';
+import type { LGA, Place, State, StateWithLGAs, Zone } from 'nigeria-location-data';
 
 export interface State {
   name: string;
@@ -246,6 +318,14 @@ export interface LGA {
   name: string;
   state: string;
   stateCode: string;
+}
+
+export interface Place {
+  name: string;
+  state: string;
+  stateCode: string;
+  lga?: string;
+  area?: string;
 }
 ```
 
@@ -318,7 +398,7 @@ npm run build   # writes dist/ as ESM, CommonJS, and .d.ts
 npm run dev     # rebuilds when src/ changes
 ```
 
-Source lives in `src/`. `src/data.ts` holds the states and LGAs. `src/index.ts` holds the helpers. Published files are the `dist/` build only. The docs site is a separate project, `nigeria-location-data-docs`, and is not part of this package.
+Source lives in `src/`. `src/data.ts` holds the states and LGAs. `src/places.ts` holds the checkout locations. `src/index.ts` holds the helpers. Published files are the `dist/` build only. The docs site is a separate project, `nigeria-location-data-docs`, and is not part of this package.
 
 ## Publishing
 
@@ -342,7 +422,7 @@ Before the first publish that includes these links:
 
 ```bash
 npm whoami          # confirm you are logged into the right npm account
-npm version patch   # 1.1.0 is already set for this release; use this for later fixes
+npm version patch   # 1.2.0 is already set for this release; use this for later fixes
 npm publish         # ships dist/, README, and LICENSE
 ```
 

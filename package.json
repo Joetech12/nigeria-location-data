@@ -1,7 +1,7 @@
 {
   "name": "nigeria-location-data",
-  "version": "1.1.0",
-  "description": "Accurate Nigerian location data: 36 states, the FCT, capitals, ISO codes, geopolitical zones, all 774 LGAs, and postcode helpers",
+  "version": "1.2.1",
+  "description": "Nigerian states, all 774 LGAs, and the checkout locations shoppers already use, plus postcode helpers",
   "type": "module",
   "sideEffects": false,
   "main": "./dist/index.cjs",
@@ -36,7 +36,10 @@
     "iso-3166",
     "postcode",
     "typescript",
-    "address"
+    "address",
+    "places",
+    "cities",
+    "towns"
   ],
   "author": {
     "name": "Ifeanyi Umeh",

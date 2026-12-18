@@ -8,6 +8,7 @@ import {
   getLGA,
   getLGAs,
   getPackageInfo,
+  getPlaces,
   getStateByCode,
   getStateByName,
   getStateWithLGAs,
@@ -17,7 +18,9 @@ import {
   NipostRequestError,
   nextAddress,
   parsePostcode,
+  placeLabel,
   searchLGAs,
+  searchPlaces,
 } from '../src/index.ts';
 
 const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
@@ -405,6 +408,60 @@ test('postcode check accepts exactly six digits', () => {
   assert.equal(isValidPostcode('12345'), false);
   assert.equal(isValidPostcode('1000011'), false);
   assert.equal(isValidPostcode('10000A'), false);
+});
+
+test('every state has familiar places, and each place points at a real LGA', () => {
+  const states = getStates();
+  const all = getPlaces();
+  assert.equal(all.length, 875);
+  for (const state of states) {
+    const inState = getPlaces(state.name);
+    assert.ok(inState.length >= 6, `${state.name} has too few places`);
+    for (const place of inState) {
+      assert.equal(place.state, state.name);
+      assert.equal(place.stateCode, state.code);
+      assert.ok(place.name.length > 0);
+      if (place.lga) {
+        assert.ok(
+          getLGAs(state.code).some((lga) => lga.name === place.lga),
+          `${place.name} has unknown LGA ${place.lga}`,
+        );
+      }
+    }
+  }
+  const keys = all.map((place) => `${place.state}|${place.area ?? ''}|${place.name}`);
+  assert.equal(new Set(keys).size, keys.length);
+});
+
+test('places keep border towns in the state they belong to', () => {
+  const lagosNames = getPlaces('Lagos').map((place) => place.name);
+  for (const outside of ['Magboro', 'Agbara', 'Ogijo', 'Ibese', 'Mararaba', 'Alagbado']) {
+    assert.equal(lagosNames.includes(outside), false, outside);
+  }
+  assert.equal(getPlaces('Ogun').some((place) => place.name === 'Agbara' && place.lga === 'Ado-Odo/Ota'), true);
+  assert.equal(getPlaces('Ogun').some((place) => place.name === 'Magboro' && place.lga === 'Obafemi Owode'), true);
+  assert.equal(getPlaces('Nasarawa').some((place) => place.name === 'Mararaba' && place.lga === 'Karu'), true);
+  assert.equal(getPlaces('Abuja').some((place) => place.name === 'Mararaba'), false);
+
+  const allen = getPlaces('LA').find((place) => place.name === 'Allen Avenue');
+  assert.equal(allen?.area, 'Ikeja');
+  assert.equal(allen?.lga, 'Ikeja');
+  assert.equal(placeLabel(allen!), 'Ikeja (Allen Avenue)');
+  assert.equal(getPlaces('Lagos').some((place) => place.name === 'Banana Island' && place.lga === 'Eti-Osa'), true);
+  assert.equal(getPlaces('Lagos').some((place) => place.name === '4th Avenue' && place.area === 'Festac Town'), true);
+  assert.equal(getPlaces('Lagos').some((place) => place.name === 'LASU' && place.lga === 'Ojo'), true);
+  assert.equal(getPlaces('FCT').some((place) => place.name === 'Garki' && place.lga === 'Abuja Municipal'), true);
+});
+
+test('place search ranks prefix matches and can stay in one state', () => {
+  const allen = searchPlaces('allen', { state: 'Lagos' });
+  assert.equal(allen[0]?.name, 'Allen Avenue');
+  assert.equal(searchPlaces('egbeda').map((place) => place.stateCode).sort().join(','), 'LA,OY');
+  assert.deepEqual(searchPlaces(''), []);
+  assert.deepEqual(searchPlaces('ikeja', { state: 'Nope' }), []);
+  const first = getPlaces('Lagos')[0];
+  first.name = 'Changed';
+  assert.notEqual(getPlaces('Lagos')[0]?.name, 'Changed');
 });
 
 test('package info reports the version from package.json', () => {

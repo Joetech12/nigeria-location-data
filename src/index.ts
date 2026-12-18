@@ -1,13 +1,17 @@
 import { states, lgas } from './data.ts';
 import { createNipostClient, NipostRequestError } from './nipost.ts';
 import { parsePostcode } from './postcode.ts';
+import { normalizePlaceName, placeLabel, placeRank, places } from './places.ts';
 import type { AddressCheck, AddressIssue, AddressSelection, LGAResult } from './address.ts';
+import type { Place } from './places.ts';
 import type { LGA, State, StateSort, StateWithLGAs, Zone } from './types.ts';
 import { ZONES } from './types.ts';
 import packageJson from '../package.json' with { type: 'json' };
 
 export type { AddressCheck, AddressIssue, AddressField, AddressIssueCode, AddressSelection, LGAResult } from './address.ts';
+export type { Place } from './places.ts';
 export type { LGA, State, StateSort, StateWithLGAs, Zone };
+export { placeLabel };
 export type { LegacyPostcode, NipostPostcode, PostcodeDelivery, PostcodeInfo } from './postcode.ts';
 export type { NipostCatalogLga, NipostClientOptions, NipostDistrict, NipostLookup } from './nipost.ts';
 export { ZONES, createNipostClient, NipostRequestError, parsePostcode };
@@ -196,6 +200,52 @@ export function searchLGAs(query: string, options?: { state?: string }): LGA[] {
     .filter((item) => item.rank < 2)
     .sort((left, right) => left.rank - right.rank || left.index - right.index)
     .map((item) => copyLGA(item.lga));
+}
+
+function copyPlace(place: Place): Place {
+  return {
+    name: place.name,
+    state: place.state,
+    stateCode: place.stateCode,
+    ...(place.lga ? { lga: place.lga } : {}),
+    ...(place.area ? { area: place.area } : {}),
+  };
+}
+
+/**
+ * Relatable locations in one state: the city, area, estate, and neighborhood
+ * names used on Nigerian ecommerce checkouts.
+ * Omit the state to get every place. "Lagos State", "LA", and "NG-LA" all work.
+ * An unknown state returns [].
+ */
+export function getPlaces(stateName?: string): Place[] {
+  if (stateName === undefined) return places.map(copyPlace);
+  const state = findState(stateName);
+  if (!state) return [];
+  return places.filter((place) => place.state === state.name).map(copyPlace);
+}
+
+/**
+ * Searches those checkout locations by name or area.
+ * "Allen" finds Ikeja (Allen Avenue). Names that start with the query come first.
+ * Pass `state` to stay inside one state. An empty query, or an unknown state, returns [].
+ */
+export function searchPlaces(query: string, options?: { state?: string }): Place[] {
+  const search = normalizePlaceName(query);
+  if (!search) return [];
+
+  let source = places;
+  if (options?.state !== undefined) {
+    const state = findState(options.state);
+    if (!state) return [];
+    source = places.filter((place) => place.state === state.name);
+  }
+
+  return source
+    .map((place, index) => ({ place, index, rank: placeRank(place, search) }))
+    .filter((item) => item.rank < 2)
+    .sort((left, right) => left.rank - right.rank || left.index - right.index)
+    .map((item) => copyPlace(item.place));
 }
 
 function matchLga(stateQuery: string, lgaQuery: string): { state?: State; lga?: LGA; issues: AddressIssue[] } {
