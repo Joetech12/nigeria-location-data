@@ -389,45 +389,6 @@ Ogun’s current names `Yewa North` and `Yewa South` are stored. `searchLGAs('Eg
 | Zamfara | ZA | NG-ZA | North West | Gusau | 14 |
 | Abuja (FCT) | FC | NG-FC | North Central | Abuja | 6 |
 
-## Local development
-
-```bash
-npm install
-npm test        # runs the Node test file in tests/
-npm run build   # writes dist/ as ESM, CommonJS, and .d.ts
-npm run dev     # rebuilds when src/ changes
-```
-
-Source lives in `src/`. `src/data.ts` holds the states and LGAs. `src/places.ts` holds the checkout locations. `src/index.ts` holds the helpers. Published files are the `dist/` build only. The docs site is a separate project, `nigeria-location-data-docs`, and is not part of this package.
-
-## Publishing
-
-npm reads `homepage`, `repository`, and `bugs` from `package.json` at publish time and shows them on the package page. Changing those fields locally does nothing on npm until you publish a new version. You cannot republish a version that already exists, so each release needs a new version number.
-
-This repo is set up as:
-
-| Field | Value | What npm shows |
-| :-- | :-- | :-- |
-| `homepage` | `https://nigeria-location-data.vercel.app` | Homepage link |
-| `repository.url` | `git+https://github.com/Joetech12/nigeria-location-data.git` | Repository link |
-| `bugs.url` | `https://github.com/Joetech12/nigeria-location-data/issues` | Issues link |
-
-Before the first publish that includes these links:
-
-1. Create a public GitHub repository named `nigeria-location-data` under `Joetech12`, and push this folder to it.
-2. Create a second public repository for the docs app, `nigeria-location-data-docs`, and push that folder on its own. Import that repository on Vercel. Set the project name to `nigeria-location-data` and leave the root directory as the repository root. The default URL will then be `https://nigeria-location-data.vercel.app`, which matches `homepage`.
-3. If Vercel assigns a different URL, change `homepage` in `package.json` to that exact URL before you publish.
-
-`prepublishOnly` runs `npm test` and `npm run build` automatically when you publish. From this folder:
-
-```bash
-npm whoami          # confirm you are logged into the right npm account
-npm version patch   # 1.2.0 is already set for this release; use this for later fixes
-npm publish         # ships dist/, README, and LICENSE
-```
-
-Publish from this folder only. The docs app is a different project and is not part of this publish.
-
 ## Release and versioning
 
 This package follows SemVer.
