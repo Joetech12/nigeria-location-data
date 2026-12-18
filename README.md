@@ -1,8 +1,8 @@
 # Nigeria Location Data (States, LGAs, Locations, Post Codes)
 
-Typed helpers for a Nigerian address form: the 36 states, the FCT, all 774 local government areas, and the checkout location inside them.
+Typed helpers for a Nigerian address form: the 36 states, the FCT, all 774 local government areas, and familiar locations used by top platforms in Nigeria inside them.
 
-A lookup accepts `Lagos`, `Lagos State`, `LA`, `NG-LA`, and `Akwa-Ibom`. The same LGA name in two states stays distinct, and changing the state clears an LGA that does not belong there. `getPlaces`, `searchPlaces`, and `placeLabel` then fill the location field with familiar locations used by top platforms in Nigeria: **Ikeja (Allen Avenue)**, **Onitsha (Main Market)**, **Benin City (Sapele Road)**, and **Ado-Ekiti (Odo Ado)**. Lagos has 299 of those names. The same helpers cover all 37 states.
+A lookup accepts `Lagos`, `Lagos State`, `LA`, `NG-LA`, and `Akwa-Ibom`. The same LGA name in two states stays distinct, and changing the state clears an LGA that does not belong there. `getPlaces`, `searchPlaces`, and `placeLabel` then fill the location field with familiar locations in Nigeria: from **Ikeja (Allen Avenue)** to **Onitsha (Main Market)** to **Benin City (Sapele Road)** to **Ado-Ekiti (Odo Ado)** and more. Lagos has 299 of those names. The same helpers cover all 37 states.
 
 **Docs:** [nigeria-location-data.vercel.app](https://nigeria-location-data.vercel.app) · **npm:** [nigeria-location-data](https://www.npmjs.com/package/nigeria-location-data) · **Source:** [github.com/Joetech12/nigeria-location-data](https://github.com/Joetech12/nigeria-location-data)
 
