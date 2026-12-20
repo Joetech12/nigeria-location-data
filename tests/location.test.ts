@@ -299,6 +299,11 @@ test('checkAddress resolves a Lagos form and rejects an LGA from another state',
     missing.issues.map((issue) => issue.code),
     ['missing', 'missing', 'missing'],
   );
+
+  // When the state is unknown, the LGA cannot be evaluated against it.
+  const unknownState = checkAddress({ state: 'Nonsense', lga: 'Ikeja', postcode: '100001' });
+  assert.deepEqual(unknownState.issues, [{ field: 'state', code: 'unknown' }]);
+  assert.equal(unknownState.lga, undefined);
 });
 
 test('parsePostcode reads both grammars and does not invent a place', () => {
