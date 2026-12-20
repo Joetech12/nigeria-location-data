@@ -195,11 +195,15 @@ export function searchLGAs(query: string, options?: { state?: string }): LGA[] {
     source = lgas.filter((lga) => lga.state === state.name);
   }
 
-  return source
-    .map((lga, index) => ({ lga, index, rank: lgaRank(lga.name, search) }))
-    .filter((item) => item.rank < 2)
-    .sort((left, right) => left.rank - right.rank || left.index - right.index)
-    .map((item) => copyLGA(item.lga));
+  const matches: { lga: (typeof source)[number]; index: number; rank: number }[] = [];
+  for (let index = 0; index < source.length; index++) {
+    const lga = source[index];
+    const rank = lgaRank(lga.name, search);
+    if (rank < 2) matches.push({ lga, index, rank });
+  }
+
+  matches.sort((left, right) => left.rank - right.rank || left.index - right.index);
+  return matches.map((item) => copyLGA(item.lga));
 }
 
 function copyPlace(place: Place): Place {
@@ -241,11 +245,15 @@ export function searchPlaces(query: string, options?: { state?: string }): Place
     source = places.filter((place) => place.state === state.name);
   }
 
-  return source
-    .map((place, index) => ({ place, index, rank: placeRank(place, search) }))
-    .filter((item) => item.rank < 2)
-    .sort((left, right) => left.rank - right.rank || left.index - right.index)
-    .map((item) => copyPlace(item.place));
+  const matches: { place: Place; index: number; rank: number }[] = [];
+  for (let index = 0; index < source.length; index++) {
+    const place = source[index];
+    const rank = placeRank(place, search);
+    if (rank < 2) matches.push({ place, index, rank });
+  }
+
+  matches.sort((left, right) => left.rank - right.rank || left.index - right.index);
+  return matches.map((item) => copyPlace(item.place));
 }
 
 function matchLga(stateQuery: string, lgaQuery: string): { state?: State; lga?: LGA; issues: AddressIssue[] } {
