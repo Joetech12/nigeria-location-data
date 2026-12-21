@@ -263,11 +263,9 @@ function matchLga(stateQuery: string, lgaQuery: string): { state?: State; lga?: 
 
   if (lgaQuery.trim() === '') {
     issues.push({ field: 'lga', code: 'missing' });
-  } else if (!state) {
-    issues.push({ field: 'lga', code: 'unknown' });
-  } else {
+  } else if (state) {
     const query = normalizePlace(lgaQuery);
-    const inState = lgas.filter((item) => item.state === state?.name && exactLgaMatch(item.name, query));
+    const inState = lgas.filter((item) => item.state === state.name && exactLgaMatch(item.name, query));
     if (inState.length === 1) {
       lga = copyLGA(inState[0]);
     } else if (inState.length > 1) {
@@ -278,6 +276,8 @@ function matchLga(stateQuery: string, lgaQuery: string): { state?: State; lga?: 
       issues.push({ field: 'lga', code: 'unknown' });
     }
   }
+  // When the state is missing/unknown, skip LGA validation: it can't be
+  // evaluated against a state, so reporting it as "unknown" would be misleading.
 
   return {
     ...(state ? { state } : {}),
