@@ -9,6 +9,8 @@ A lookup accepts `Lagos`, `Lagos State`, `LA`, `NG-LA`, and `Akwa-Ibom`. The sam
 [![npm version](https://img.shields.io/npm/v/nigeria-location-data.svg)](https://www.npmjs.com/package/nigeria-location-data)
 [![npm downloads](https://img.shields.io/npm/dm/nigeria-location-data.svg)](https://www.npmjs.com/package/nigeria-location-data)
 [![license: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
+[![CI](https://github.com/Joetech12/nigeria-location-data/actions/workflows/test.yml/badge.svg)](https://github.com/Joetech12/nigeria-location-data/actions/workflows/test.yml)
+[![Coverage](https://img.shields.io/badge/Coverage-100%25-brightgreen.svg)](https://github.com/Joetech12/nigeria-location-data)
 
 ## Quick links
 
@@ -16,11 +18,10 @@ A lookup accepts `Lagos`, `Lagos State`, `LA`, `NG-LA`, and `Akwa-Ibom`. The sam
 - **Places**: [Relatable locations](#relatable-locations)
 - **Use it**: [Usage](#usage)
 - **Data shape**: [Data reference](#data-reference)
+- **JSON Data Exports**: [JSON Data](#json-data-exports)
 - **Helpers**: [API](#api)
 - **Types**: [TypeScript](#typescript)
 - **Coverage**: [States and LGA counts](#coverage)
-- **Build locally**: [Local development](#local-development)
-- **Ship a release**: [Publishing](#publishing)
 
 ## Features
 
@@ -130,6 +131,7 @@ import {
   parsePostcode,
   isValidPostcode,
   getPackageInfo,
+  getPlaces,
 } from 'nigeria-location-data';
 
 const states = getStates();
@@ -158,6 +160,10 @@ const lagosLGAs = getLGAs('Lagos');
 const matches = searchLGAs('ike');
 // Ikere (Ekiti), Ikeduru (Imo), Ikeja (Lagos), Ikenne (Ogun)
 const ikeja = searchLGAs('ikeja', { state: 'LA' });
+
+// Get relatable places for a state
+const lagosPlaces = getPlaces('Lagos');
+// lagosPlaces.length === 299
 
 const submitted = checkAddress({
   state: 'Lagos State',
@@ -224,6 +230,18 @@ console.log(getLGAs('Kano').length); // 44
 ## Data reference
 
 States and LGAs are separate lists. A state does not embed its LGAs. Join them with `getLGAs(state.name)` or `getStateWithLGAs(state.code)`.
+
+### JSON Data Exports
+
+If you need the raw data for seeding a database or using in a non-JavaScript environment, `nigeria-location-data` exports the underlying data as JSON files.
+
+```ts
+import states from 'nigeria-location-data/data/states.json' with { type: 'json' };
+import lgas from 'nigeria-location-data/data/lgas.json' with { type: 'json' };
+import places from 'nigeria-location-data/data/places.json' with { type: 'json' };
+
+console.log(states[0].name); // "Abia"
+```
 
 State:
 
